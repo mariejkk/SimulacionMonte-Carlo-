@@ -372,6 +372,28 @@ namespace Paralelo
 
     class Program
     {
+        static int ObtenerNucleosFisicos()
+        {
+            try
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    var psi = new ProcessStartInfo("powershell", "-NoProfile -Command \"(Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfCores -Sum).Sum\"")
+                    {
+                        RedirectStandardOutput = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    using var proc = Process.Start(psi);
+                    string output = proc!.StandardOutput.ReadToEnd().Trim();
+                    proc.WaitForExit();
+                    if (int.TryParse(output, out int cores) && cores > 0) return cores;
+                }
+            }
+            catch { }
+            return Environment.ProcessorCount / 2;
+        }
+
         static void Main(string[] args)
         {
             const int FILAS = 1000;
@@ -383,39 +405,52 @@ namespace Paralelo
             const double MU = 0.005;
             const double INFECTADOS_INICIALES = 0.001;
 
-            Console.WriteLine($"Procesadores lógicos disponibles en el sistema: {Environment.ProcessorCount}");
-            Console.WriteLine("=== 1. VALIDACIÓN DE EXACTITUD (Paralelo 4 hilos vs Secuencial) ===");
+            int hilosLogicos = Environment.ProcessorCount;
+            int nucleosFisicos = ObtenerNucleosFisicos();
+            Console.WriteLine($"Hardware detectado -> Núcleos físicos: {nucleosFisicos} | Procesadores lógicos (SMT): {hilosLogicos}");
 
-            var simVal = new SimuladorSIRParalelo(FILAS, COLUMNAS, BETA, GAMMA, MU, SEED, numHilos: 4);
-            simVal.InicializarPoblacionParalelo(INFECTADOS_INICIALES);
-            simVal.EjecutarSimulacion(DIAS, "../Resultados/estadisticas_paralelo.csv", rutaCarpetaFrames: "../Resultados/frames_par");
-
+            Console.WriteLine("\n=== 1. VALIDACIÓN DE EXACTITUD BIT-A-BIT (2, 4 y 8 hilos vs Secuencial) ===");
             string rutaSec = "../Resultados/estadisticas_secuencial.csv";
-            string rutaPar = "../Resultados/estadisticas_paralelo.csv";
+            string contenidoSec = File.Exists(rutaSec) ? File.ReadAllText(rutaSec) : "";
 
-            if (File.Exists(rutaSec) && File.Exists(rutaPar))
+            foreach (int hVal in new[] { 2, 4, 8 })
             {
-                string contenidoSec = File.ReadAllText(rutaSec);
-                string contenidoPar = File.ReadAllText(rutaPar);
-                bool sonIdenticos = contenidoSec == contenidoPar;
-                Console.WriteLine($"¿Resultados bit-a-bit idénticos al secuencial?: {(sonIdenticos ? "SÍ (VALIDADO 100%)" : "NO (DIFERENCIA DETECTADA)")}");
+                var simVal = new SimuladorSIRParalelo(FILAS, COLUMNAS, BETA, GAMMA, MU, SEED, numHilos: hVal);
+                simVal.InicializarPoblacionParalelo(INFECTADOS_INICIALES);
+                simVal.EjecutarSimulacion(DIAS, "../Resultados/estadisticas_paralelo.csv", rutaCarpetaFrames: null);
+
+                if (!string.IsNullOrEmpty(contenidoSec))
+                {
+                    string contenidoPar = File.ReadAllText("../Resultados/estadisticas_paralelo.csv");
+                    bool ok = contenidoSec == contenidoPar;
+                    Console.WriteLine($"  -> Validación con {hVal} hilos: {(ok ? "IDÉNTICO 100% BIT-A-BIT" : "ERROR: DIFIERE")}");
+                }
             }
 
-            Console.WriteLine("\n=== 2. EXPERIMENTOS DE STRONG SCALING (1, 2, 4, 8 hilos) ===");
+            var lineas = File.ReadAllLines("../Resultados/estadisticas_paralelo.csv");
+            var dia1 = lineas[2].Split(',');
+            double r0Teorico = (8.0 * BETA) / (GAMMA + MU);
+            Console.WriteLine($"\n=== 2. ESTIMACIÓN DE R0 ===");
+            Console.WriteLine($"  -> R0 Teórico (8 * beta / (gamma + mu)): {r0Teorico:F2}");
+            Console.WriteLine($"  -> R0 Empírico Inicial (Día 1):          {dia1[7]}");
 
+            Console.WriteLine("\n=== 3. EXPERIMENTOS DE STRONG SCALING (1, 2, 4, 8 hilos) ===");
             var warmup = new SimuladorSIRParalelo(200, 200, BETA, GAMMA, MU, SEED, 2);
             warmup.InicializarPoblacionParalelo(INFECTADOS_INICIALES);
             warmup.EjecutarSimulacion(10);
 
+            double tiempoSecuencialRealMs = File.Exists("../Resultados/tiempo_secuencial.txt")
+                ? double.Parse(File.ReadAllText("../Resultados/tiempo_secuencial.txt"), CultureInfo.InvariantCulture)
+                : 0.0;
+
             int[] configuracionesHilos = { 1, 2, 4, 8 };
             var sbScaling = new StringBuilder();
-            sbScaling.AppendLine("Hilos,Tiempo_ms,Tiempo_s,Speedup,Eficiencia");
+            sbScaling.AppendLine("Hilos,Nucleos_Fisicos,Hilos_Logicos,Tiempo_Secuencial_ms,Tiempo_Paralelo_ms,Tiempo_s,Speedup_vs_Seq,Speedup_vs_1Hilo,Eficiencia_vs_Seq");
 
             double tiempoBase1Hilo = 0;
 
             foreach (int hilos in configuracionesHilos)
             {
-
                 const int REPETICIONES = 3;
                 double sumaMs = 0;
 
@@ -433,18 +468,20 @@ namespace Paralelo
 
                 double promedioMs = sumaMs / REPETICIONES;
                 if (hilos == 1) tiempoBase1Hilo = promedioMs;
+                if (tiempoSecuencialRealMs <= 0) tiempoSecuencialRealMs = tiempoBase1Hilo;
 
-                double speedup = tiempoBase1Hilo / promedioMs;
-                double eficiencia = speedup / hilos;
+                double speedupVsSeq = tiempoSecuencialRealMs / promedioMs;
+                double speedupVs1Hilo = tiempoBase1Hilo / promedioMs;
+                double eficienciaVsSeq = speedupVsSeq / hilos;
 
-                Console.WriteLine($"Hilos: {hilos} | Tiempo promedio: {promedioMs,8:F2} ms ({promedioMs / 1000.0:F3} s) | Speedup: {speedup:F2}x | Eficiencia: {eficiencia * 100:F1}%");
+                Console.WriteLine($"Hilos: {hilos} | Tiempo: {promedioMs,7:F2} ms | Speedup (vs Seq): {speedupVsSeq:F2}x | Speedup (vs 1H): {speedupVs1Hilo:F2}x | Eficiencia: {eficienciaVsSeq * 100:F1}%");
                 sbScaling.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "{0},{1:F2},{2:F4},{3:F4},{4:F4}",
-                    hilos, promedioMs, promedioMs / 1000.0, speedup, eficiencia));
+                    "{0},{1},{2},{3:F2},{4:F2},{5:F4},{6:F4},{7:F4},{8:F4}",
+                    hilos, nucleosFisicos, hilosLogicos, tiempoSecuencialRealMs, promedioMs, promedioMs / 1000.0, speedupVsSeq, speedupVs1Hilo, eficienciaVsSeq));
             }
 
             File.WriteAllText("../Resultados/strong_scaling.csv", sbScaling.ToString());
-            Console.WriteLine("\nTabla de Strong Scaling exportada a Resultados/strong_scaling.csv");
+            Console.WriteLine("\nCSV actualizado exportado a Resultados/strong_scaling.csv");
         }
     }
 }
