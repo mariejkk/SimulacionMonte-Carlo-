@@ -105,5 +105,4 @@ pip install numpy pandas matplotlib pillow
 python generar_visualizaciones.py
 ```
 
-### Validación Visual (Secuencial vs. Paralelo)
-![Simulación Side-by-Side](Resultados/simulacion_side_by_side.gif)
+
