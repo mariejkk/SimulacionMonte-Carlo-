@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Paralelo/Paralelo.csproj" />
+  <Project Path="Secuencial/Secuencial.csproj" />
+</Solution>
