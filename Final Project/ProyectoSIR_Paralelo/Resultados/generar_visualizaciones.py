@@ -48,6 +48,7 @@ plt.close()
 print("Generado: grafica_speedup.png")
 
 df_sir = pd.read_csv("estadisticas_paralelo.csv")
+r0_dia1 = df_sir["R_efectivo"].iloc[1]
 
 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, gridspec_kw={"height_ratios": [2, 1]})
 
@@ -62,7 +63,7 @@ ax1.legend()
 
 ax2.plot(df_sir["Dia"][1:], df_sir["R_efectivo"][1:], color="#9b59b6", linewidth=2, label="$R_{efectivo}(t)$")
 ax2.axhline(1.0, color="red", linestyle="--", linewidth=1, label="Umbral Epidémico ($R_t = 1$)")
-ax2.axhline(df_sir["R_efectivo"].iloc[2], color="orange", linestyle=":", linewidth=1.2, label=f"$R_0$ Inicial (Día 1) = {df_sir['R_efectivo'].iloc[2]:.2f}")
+ax2.axhline(r0_dia1, color="orange", linestyle=":", linewidth=1.2, label=f"$R_0$ Empírico (Día 1) = {r0_dia1:.2f}")
 ax2.set_xlabel("Días")
 ax2.set_ylabel("$R_{efectivo}$")
 ax2.grid(True, linestyle=":", alpha=0.7)
