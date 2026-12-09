@@ -255,19 +255,42 @@ namespace Secuencial
 
             Console.WriteLine("=== 1. VALIDACIÓN CASO PEQUEÑO (10x10, 10 días) ===");
             var simPequena = new SimuladorSIRSecuencial(10, 10, BETA, GAMMA, MU, SEED);
-            simPequena.InicializarPoblacion(0.05); 
+            simPequena.InicializarPoblacion(0.05);
             simPequena.EjecutarSimulacion(10, "../Resultados/validacion_10x10.csv", imprimirGrilla: true);
 
             Console.WriteLine("=== 2. SIMULACIÓN COMPLETA SECUENCIAL (1000x1000, 365 días) ===");
-            var simGrande = new SimuladorSIRSecuencial(1000, 1000, BETA, GAMMA, MU, SEED);
-            simGrande.InicializarPoblacion(INFECTADOS_INICIALES);
 
-            var sw = Stopwatch.StartNew();
-            simGrande.EjecutarSimulacion(365, "../Resultados/estadisticas_secuencial.csv", rutaCarpetaFrames: "../Resultados/frames_sec");
-            sw.Stop();
+            var warmup = new SimuladorSIRSecuencial(200, 200, BETA, GAMMA, MU, SEED);
+            warmup.InicializarPoblacion(INFECTADOS_INICIALES);
+            warmup.EjecutarSimulacion(10, "../Resultados/warmup_tmp.csv");
+            if (File.Exists("../Resultados/warmup_tmp.csv")) File.Delete("../Resultados/warmup_tmp.csv");
 
-            Console.WriteLine($"Tiempo total secuencial (1000x1000, 365 días): {sw.Elapsed.TotalMilliseconds:F2} ms ({sw.Elapsed.TotalSeconds:F3} s)");
-            Console.WriteLine("Resultados exportados a Resultados/estadisticas_secuencial.csv");
+            const int REPETICIONES = 3;
+            double sumaMs = 0;
+            for (int rep = 0; rep < REPETICIONES; rep++)
+            {
+                var simGrande = new SimuladorSIRSecuencial(1000, 1000, BETA, GAMMA, MU, SEED);
+                simGrande.InicializarPoblacion(INFECTADOS_INICIALES);
+
+                var sw = Stopwatch.StartNew();
+                simGrande.EjecutarSimulacion(365, "../Resultados/estadisticas_secuencial.csv", rutaCarpetaFrames: null);
+                sw.Stop();
+                sumaMs += sw.Elapsed.TotalMilliseconds;
+            }
+
+            double tiempoSecuencialPuroMs = sumaMs / REPETICIONES;
+            File.WriteAllText("../Resultados/tiempo_secuencial.txt",
+                tiempoSecuencialPuroMs.ToString("F4", CultureInfo.InvariantCulture));
+
+            var lineas = File.ReadAllLines("../Resultados/estadisticas_secuencial.csv");
+            var dia1 = lineas[2].Split(','); 
+            var dia365 = lineas[^1].Split(',');
+            double r0Teorico = (8.0 * BETA) / (GAMMA + MU);
+
+            Console.WriteLine($"Tiempo secuencial puro (promedio {REPETICIONES} corridas, sin frames): {tiempoSecuencialPuroMs:F2} ms ({tiempoSecuencialPuroMs / 1000.0:F3} s)");
+            Console.WriteLine($"R0 Teórico (vecindad Moore 8 vecinos): {r0Teorico:F2}");
+            Console.WriteLine($"R0 Estimado Empírico (Día 1, S ≈ N):   {dia1[7]}");
+            Console.WriteLine($"Resumen Día 365 -> Contagiados acumulados: {dia365[6]} | Fallecidos: {dia365[4]}");
         }
     }
 }
