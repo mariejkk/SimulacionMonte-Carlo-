@@ -99,5 +99,3 @@ Resultados experimentales obtenidos en modo `Release` ($1000 \times 1000$ celdas
 | **4** | 565.54 | 0.566 | 2.74x | 68.6% |
 | **8** | 390.92 | 0.391 | 3.97x | 49.6% |
 
-### Validación Visual (Secuencial vs. Paralelo)
-![Simulación Side-by-Side](Resultados/simulacion_side_by_side.gif)
